@@ -391,4 +391,69 @@ nav .settings-gear{width:44px;min-height:44px;padding:0;font-size:1.4rem;line-he
 <header id="team-brand"><b>KFB</b><div><strong>Kings Football</strong><br>Weight Room Pilot</div></header>
 <main><nav aria-label="App views"><button data-view="home">Home</button><button data-view="roster">Off-Season Roster</button><button data-view="masterRoster">Master Roster</button><button data-view="attendance">Attendance</button><button data-view="dailyLift">Lift Programming</button><button data-view="liftSettings">Lifts</button><button data-view="reports">Reports</button><button data-view="liftingTiers">Lifting Tiers</button><button data-view="leaderboard">Leaderboard</button><button data-view="playerPortal" hidden>Player portal</button><button type="button" class="settings-gear" data-view="settings" aria-label="Settings" title="Settings"><span aria-hidden="true">⚙︎</span></button></nav>
 <p id="notice" role="status"></p><div id="screen"></div></main>
-<script src="plates.js"></script><script src="app.js?v=98"></script></html>
+<script src="plates.js"></script>
+<script src="app.js?v=98"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script>
+  const firebaseConfig = {
+    apiKey: "AIzaSyCeg95Q9FDMlr7_WHl7qoWUgVgzPs7Wss4",
+    authDomain: "kfb-attendance-weights.firebaseapp.com",
+    projectId: "kfb-attendance-weights",
+    storageBucket: "kfb-attendance-weights.firebasestorage.app",
+    messagingSenderId: "1090409845760",
+    appId: "1:1090409845760:web:f8350b1796517e8934b4e5",
+    measurementId: "G-PWFJDC4ED6"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+  const stateDoc = db.collection("appData").doc("kfb-state");
+
+  const originalSave = save;
+  save = function(message = "") {
+    const ok = originalSave(message);
+    stateDoc.set({
+      json: JSON.stringify(state),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }).catch(err => {
+      console.error("Firebase save error:", err);
+      notice.textContent = "Saved locally, but could not sync to Firebase.";
+    });
+    return ok;
+  };
+
+  let initialLoadDone = false;
+  stateDoc.onSnapshot(doc => {
+    if (doc.metadata.hasPendingWrites) return;
+    if (doc.exists && doc.data().json) {
+      try {
+        state = JSON.parse(doc.data().json);
+        state.dailyWorkouts ??= {};
+        state.attendance ??= [];
+        state.performance ??= {};
+        state.testingWeeks ??= {};
+        state.testingWeights ??= {};
+        state.exercises ??= defaultExercises();
+        lifts = liftNames(state);
+        try { localStorage.setItem(key, JSON.stringify(state)); } catch {}
+        const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+        if (!initialLoadDone || !typing) {
+          initialLoadDone = true;
+          render();
+        }
+      } catch (err) {
+        console.error("Firebase load error:", err);
+      }
+    } else if (!initialLoadDone) {
+      initialLoadDone = true;
+      stateDoc.set({
+        json: JSON.stringify(state),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      }).catch(err => console.error("Firebase init error:", err));
+    }
+  }, err => {
+    console.error("Firebase sync error:", err);
+  });
+</script>
+</html>
