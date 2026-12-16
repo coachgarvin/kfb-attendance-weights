@@ -668,7 +668,7 @@ function refreshTeamBrand() {
   const {name,logo,primary,secondary} = teamSettings();
   const header = document.querySelector('#team-brand');
   header.innerHTML = `${logo ? teamLogo() : '<b>'+safe(name===defaultTeamSettings.name?'KFB':name.split(/\s+/).map(word=>word[0]).join('').slice(0,4).toUpperCase())+'</b>'}
-    <div><strong>${safe(name===defaultTeamSettings.name?'Kings Football':name)}</strong><br>Weight Room Pilot</div>`;
+    <div><strong>${safe(name===defaultTeamSettings.name?'Kings Football':name)}</strong><br>Weight Room Program</div>`;
   const root = document.documentElement;
   root.toggleAttribute('data-team-colors',primary!==defaultTeamSettings.primary || secondary!==defaultTeamSettings.secondary);
   root.style.setProperty('--team-primary',primary);
