@@ -656,6 +656,16 @@ function settings() {
     </section>
     <button class="primary" id="save-team-settings">Save settings</button>
   </form>
+  <section><h2>Change Coach Passcode</h2>
+    <form id="coach-passcode-form">
+      <div class="settings-fields">
+        <label>Current Passcode<input name="currentPasscode" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" autocomplete="current-password" required></label>
+        <label>New Passcode<input name="newPasscode" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" autocomplete="new-password" required></label>
+        <label>Confirm New Passcode<input name="confirmation" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" autocomplete="new-password" required></label>
+      </div>
+      <button class="primary">Change Coach Passcode</button>
+    </form>
+  </section>
   <section><h2>Attendance Streaks</h2>
     <button type="button" class="remove-player" id="reset-attendance-streaks">Reset everyone’s attendance streaks</button>
   </section>`;
@@ -1608,7 +1618,6 @@ function playerWorkout() {
     ${selectedWorkoutDate<=checkInDate() && !hasWorkoutCheckIn(player) && (blocks || !usesDatedWorkouts())
       ? '<button data-view="playerCheckIn">Check in for this date</button>' : ''}${content}`;
 }
-const pinKey = key+'-coach-pin';
 const reportViews = ['dailyLiftingReport','testingWeekComparison','workingMaxChanges','monthlyAttendance','testingWeightChange','helmetStickersReport','dailyBodyWeight'];
 let reportPosition = '';
 const reportPositionControl = () => positionGroupControl('report-position',reportPosition);
@@ -1630,37 +1639,71 @@ function refreshCoachTimer() {
   coachTimer = setTimeout(lockCoach,5*60*1000);
 }
 for (const event of ['pointerdown','keydown','input']) document.addEventListener(event,refreshCoachTimer);
+async function hashCoachPasscode(passcode) {
+  const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(passcode));
+  return Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
 function coachPin() {
-  const configured = Boolean(localStorage.getItem(pinKey));
-  screen.innerHTML = `<button data-view="home">Back to home</button><h1>${configured?'Unlock Coach':'Set your coach PIN'}</h1>
-    <section><form id="coach-unlock"><label>Coach PIN<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" required></label>
-    ${configured?'':'<label>Confirm PIN<input name="confirmation" type="password" inputmode="numeric" pattern="[0-9]{4,8}" required></label>'}
-    <p class="muted">${configured?'':'Choose a PIN of 4 to 8 digits before handing this device to players. '}Coach access locks on Home or after five minutes idle.</p>
-    <button class="primary">${configured?'Unlock':'Set PIN and open Coach'}</button></form></section>`;
+  screen.innerHTML = `<button data-view="home">Back to home</button><h1>Unlock Coach</h1>
+    <section><form id="coach-unlock"><label>Passcode<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" autocomplete="current-password" required></label>
+    <p class="muted">Coach access locks on Home or after five minutes idle.</p>
+    <button class="primary">Unlock Coach</button></form></section>`;
 }
 async function unlockCoach(form) {
-  const fields = new FormData(form);
-  const pin = fields.get('pin');
-  const saved = localStorage.getItem(pinKey);
-  if (!/^\d{4,8}$/.test(pin) || (!saved && pin!==fields.get('confirmation'))) {
-    notice.textContent = 'Enter a valid PIN and make sure both entries match.'; return;
+  const passcode = new FormData(form).get('pin');
+  if (!/^\d{4,8}$/.test(passcode)) {
+    notice.textContent = 'Enter a passcode of 4 to 8 digits.'; return;
   }
   const button = form.querySelector('button');
+  const currentState = state;
   button.disabled = true;
   try {
-    const salt = saved?.split(':')[0] ?? crypto.randomUUID();
-    const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+':'+pin));
-    const hash = Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');
-    if (!form.isConnected || view!=='coachPin') return;
-    if (saved && saved!==salt+':'+hash) { notice.textContent = 'Incorrect coach PIN.'; form.reset(); return; }
-    if (!saved) localStorage.setItem(pinKey,salt+':'+hash);
+    const expectedHash = currentState.coachPinHash ?? await hashCoachPasscode('161616');
+    const passcodeHash = await hashCoachPasscode(passcode);
+    if (!form.isConnected || view!=='coachPin' || state!==currentState) return;
+    if (expectedHash!==passcodeHash) { notice.textContent = 'Incorrect coach passcode.'; form.reset(); return; }
+    if (currentState.coachPinHash==null) {
+      currentState.coachPinHash = passcodeHash;
+      save();
+    }
     coachUnlocked = true;
     refreshCoachTimer();
     view = unlockWorkoutDisplay ? 'workoutDisplay' : 'dailyLift';
     unlockWorkoutDisplay = false;
     notice.textContent = '';
     render();
-  } catch { notice.textContent = 'Could not unlock Coach on this browser.'; }
+  } catch { notice.textContent = 'Could not verify the coach passcode on this browser.'; }
+  finally { button.disabled = false; }
+}
+async function changeCoachPasscode(form) {
+  const fields = new FormData(form);
+  const currentPasscode = fields.get('currentPasscode');
+  const newPasscode = fields.get('newPasscode');
+  if (!/^\d{4,8}$/.test(currentPasscode) || !/^\d{4,8}$/.test(newPasscode)) {
+    notice.textContent = 'Passcodes must contain 4 to 8 digits.';
+    return;
+  }
+  if (newPasscode!==fields.get('confirmation')) {
+    notice.textContent = 'The new passcodes do not match.';
+    return;
+  }
+  const button = form.querySelector('button');
+  const currentState = state;
+  button.disabled = true;
+  try {
+    const expectedHash = currentState.coachPinHash ?? await hashCoachPasscode('161616');
+    const currentHash = await hashCoachPasscode(currentPasscode);
+    if (!form.isConnected || view!=='settings' || !coachUnlocked || state!==currentState) return;
+    if (expectedHash!==currentHash) {
+      notice.textContent = 'Incorrect current passcode.';
+      form.reset();
+      return;
+    }
+    const newHash = await hashCoachPasscode(newPasscode);
+    if (!form.isConnected || view!=='settings' || !coachUnlocked || state!==currentState) return;
+    currentState.coachPinHash = newHash;
+    if (save('Coach passcode updated.')) form.reset();
+  } catch { notice.textContent = 'Could not update the coach passcode on this browser.'; }
   finally { button.disabled = false; }
 }
 function reports() {
@@ -2308,7 +2351,8 @@ document.addEventListener('change', async e => {
 function validBackup(data) {
   if (!data) return false;
   const names = liftNames(data);
-  return (data.settings === undefined || validTeamSettings(data.settings))
+  return (data.coachPinHash === undefined || (typeof data.coachPinHash==='string' && /^[a-f0-9]{64}$/.test(data.coachPinHash)))
+    && (data.settings === undefined || validTeamSettings(data.settings))
     && (data.masterRoster === undefined || (Array.isArray(data.masterRoster) && data.masterRoster.every(validMasterPlayer) &&
       new Set(data.masterRoster.map(player=>player.id)).size===data.masterRoster.length))
     && (data.attendanceStreakResetDate === undefined || validTestDate(data.attendanceStreakResetDate))
@@ -2382,6 +2426,11 @@ document.addEventListener('submit', e => {
   if (form.id==='team-settings') {
     e.preventDefault();
     if (view==='settings' && coachUnlocked && !form.querySelector('#save-team-settings').disabled) saveTeamSettings(form);
+    return;
+  }
+  if (form.id==='coach-passcode-form') {
+    e.preventDefault();
+    if (view==='settings' && coachUnlocked) void changeCoachPasscode(form);
     return;
   }
   if (form.id==='award-sticker-form') {
